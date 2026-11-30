@@ -275,6 +275,7 @@ SIRMO/
 ├── sirmo_theme.py
 ├── sirmo.spec
 ├── requirements.txt
+├── requirements-dev.txt
 ├── executar_sirmo.bat
 ├── gerar_executavel.bat
 ├── instalar_dependencias.bat
