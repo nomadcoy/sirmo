@@ -265,6 +265,11 @@ SIRMO/
 ├── exemplos/
 │   ├── gerar_base_sintetica.py
 │   └── base_sintetica.xlsx
+├── divulgacao/
+│   ├── artigo_linkedin.md
+│   ├── gerar_card_linkedin.py
+│   ├── linkedin_sirmo_1200x627.png
+│   └── preview_relatorio_sintetico.png
 ├── sirmo.py
 ├── sirmo_app.py
 ├── sirmo_core.py
@@ -407,6 +412,19 @@ Confirme que **não** existem no commit:
 - capturas de tela com dados de usuários;
 - logs com nomes, telefones ou documentos;
 - executáveis grandes.
+
+---
+
+## Divulgação
+
+O material de comunicação do projeto está em divulgacao/:
+
+- rtigo_linkedin.md: versão longa para LinkedIn Articles e versão curta para o feed;
+- linkedin_sirmo_1200x627.png: card 1200×627 para link/article;
+- gerar_card_linkedin.py: script reproduzível do card;
+- preview_relatorio_sintetico.png: capa de demonstração.
+
+A imagem usa exclusivamente a base sintética e é identificada como demonstração. Nenhum dado real foi utilizado.
 
 ---
 

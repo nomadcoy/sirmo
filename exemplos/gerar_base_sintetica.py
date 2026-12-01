@@ -75,12 +75,14 @@ CASOS = [
     (
         "Estado de Conservação do Veículo",
         "Relato sintético: o veículo da linha {linha} apresenta poltronas "
-        "danificadas, sujeira e falta de manutenção preventiva.",
+        "danificadas, sujeira e falta de manutenção preventiva, com risco "
+        "mecânico e situação recorrente.",
     ),
     (
         "Superlotação",
         "Relato sintético: o veículo da linha {linha} circulava lotado no "
-        "horário das {hora}, impossibilitando o embarque de passageiros.",
+        "horário das {hora}, impossibilitando o embarque de passageiros, "
+        "inclusive de idosos, de forma recorrente.",
     ),
     (
         "Ar Condicionado - Desligado/Defeito",
@@ -90,17 +92,18 @@ CASOS = [
     (
         "Recusa de Passageiro",
         "Relato sintético: o motorista da linha {linha} recusou o embarque "
-        "de passageiro no ponto, sem apresentar justificativa.",
+        "de passageiro idoso no ponto, sem justificativa e de forma recorrente.",
     ),
     (
         "Excesso de Velocidade/Imprudência",
         "Relato sintético: o veículo da linha {linha} trafegava em velocidade "
-        "acima do permitido e realizou ultrapassagem perigosa.",
+        "acima do permitido, realizou ultrapassagem perigosa e colocou em "
+        "risco à vida dos passageiros; a situação é recorrente.",
     ),
     (
         "Relacionamento Usuário/Operador",
         "Relato sintético: o motorista da linha {linha} tratou os passageiros "
-        "com grosseria e desrespeito durante a viagem.",
+        "com grosseria e desrespeito, inclusive um idoso, de forma recorrente.",
     ),
     (
         "Cobrança abusiva",
@@ -110,7 +113,8 @@ CASOS = [
     (
         "Elevador Inoperante",
         "Relato sintético: o elevador de acessibilidade do veículo da linha "
-        "{linha} estava inoperante, impedindo o embarque de cadeirante.",
+        "{linha} estava inoperante, impedindo o embarque de cadeirante idoso, "
+        "com risco à vida e situação recorrente.",
     ),
     (
         "Outros",
