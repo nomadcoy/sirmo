@@ -429,10 +429,23 @@ def build_all_charts(factory: ChartFactory, df, stats: dict[str, Any],
          for item in stats["municipios"]],
         "Manifestações por município da ocorrência", limit=12, label_width=24,
     )
-    charts["diario"] = factory.daily_line(
-        "diario", stats["diario"], stats["media_dia"],
-        "Evolução diária das manifestações",
+    charts["veiculos"] = factory.horizontal_bar(
+        "veiculos",
+        [{"label": (f"{item['placa']} • Nº {item['numero']}"
+                    if item["numero"] != "—" else item["placa"]),
+          "count": item["count"], "pct": item["pct"]}
+         for item in stats.get("veiculos_top", [])],
+        "Veículos com mais ocorrências (placa)", limit=12, label_width=26,
     )
+    if stats.get("mensal"):
+        charts["mensal"] = factory.weekday_bar(
+            "mensal", stats["mensal"], "Distribuição mensal das manifestações",
+        )
+    if stats.get("dias_com_registro", 0) >= 2:
+        charts["diario"] = factory.daily_line(
+            "diario", stats["diario"], stats["media_dia"],
+            "Evolução diária das manifestações",
+        )
     charts["semana"] = factory.weekday_bar(
         "semana", stats["semana"], "Distribuição por dia da semana (inclusão)",
     )

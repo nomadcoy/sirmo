@@ -51,6 +51,10 @@ GRAPHITE = theme.GRAPHITE
 ORANGE = theme.ORANGE
 
 
+def count_word(value: int, singular: str, plural: str) -> str:
+    return singular if value == 1 else plural
+
+
 def enable_dpi_awareness() -> None:
     try:
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
@@ -80,14 +84,17 @@ class SirmoApp(tk.Tk):
         self.emblem = theme.ensure_emblem(self.base_dir)
 
         self.title("SIRMO • STIM — Relatórios Mensais de Ocorrências")
-        self.geometry("1040x800")
-        self.minsize(960, 720)
+        self.geometry("1040x860")
+        self.minsize(960, 760)
         self.configure(bg=LIGHT)
         self._set_icon()
 
         self.input_var = tk.StringVar()
         self.output_var = tk.StringVar(value=str(self.reports_dir))
         self.out_name_var = tk.StringVar(value="Relatorio_Ocorrencias_RMBH.pdf")
+        self.periodicidade_var = tk.StringVar(value="Mensal")
+        self.recorte_var = tk.StringVar(value="")
+        self.modo_var = tk.StringVar(value="Completo")
         self.anexo_var = tk.BooleanVar(value=True)
         self.anon_var = tk.BooleanVar(value=True)
         self.open_var = tk.BooleanVar(value=True)
@@ -98,6 +105,8 @@ class SirmoApp(tk.Tk):
         self.full_out_var = tk.StringVar(value="")
 
         self.current_pdf: Path | None = None
+        self._preview_report = None
+        self._segments_by_label: dict[str, dict] = {}
         self.running = False
         self.queue: queue.Queue = queue.Queue()
         self._logo_photo: ImageTk.PhotoImage | None = None
@@ -215,11 +224,11 @@ class SirmoApp(tk.Tk):
             font=(UI_FONT, 8, "bold"),
         ).pack(anchor="e")
         tk.Label(
-            right, text="Relatório mensal de ocorrências", bg=NAVY, fg=WHITE,
+            right, text="Relatórios de ocorrências", bg=NAVY, fg=WHITE,
             font=(UI_FONT, 9),
         ).pack(anchor="e", pady=(2, 0))
         tk.Label(
-            right, text="Uso interno • fiscalização junto ao SINTRAN",
+            right, text="Uso interno • fiscalização junto ao SINTRAM",
             bg=NAVY, fg="#CFC6C6", font=(UI_FONT, 7),
         ).pack(anchor="e", pady=(5, 0))
 
@@ -295,6 +304,35 @@ class SirmoApp(tk.Tk):
         self._kv(info, "Período", self.period_var, row=1)
         self._kv(info, "Registros", self.total_var, row=2)
 
+        tk.Frame(inner, bg=BORDER, height=1).pack(fill="x", pady=(9, 8))
+        opts = tk.Frame(inner, bg=WHITE)
+        opts.pack(fill="x")
+        tk.Label(
+            opts, text="Periodicidade", bg=WHITE, fg=MUTED,
+            font=(UI_FONT, 8),
+        ).pack(side="left")
+        self.periodicidade_combo = ttk.Combobox(
+            opts, textvariable=self.periodicidade_var,
+            values=core.PERIODICIDADES, state="readonly", width=10,
+            font=(UI_FONT, 8),
+        )
+        self.periodicidade_combo.pack(side="left", padx=(5, 12))
+        self.periodicidade_combo.bind(
+            "<<ComboboxSelected>>", lambda _e: self._refresh_period_options()
+        )
+        tk.Label(
+            opts, text="Recorte", bg=WHITE, fg=MUTED,
+            font=(UI_FONT, 8),
+        ).pack(side="left")
+        self.recorte_combo = ttk.Combobox(
+            opts, textvariable=self.recorte_var, state="readonly",
+            width=30, font=(UI_FONT, 8),
+        )
+        self.recorte_combo.pack(side="left", padx=(5, 0), fill="x", expand=True)
+        self.recorte_combo.bind(
+            "<<ComboboxSelected>>", lambda _e: self._update_period_preview()
+        )
+
     def _kv(self, parent, label: str, var: tk.StringVar, row: int):
         tk.Label(
             parent, text=label, bg=WHITE, fg=MUTED, width=9, anchor="w",
@@ -335,10 +373,26 @@ class SirmoApp(tk.Tk):
 
     def _build_options_card(self, parent):
         _, inner = self._card(parent, "Passo 3", "Opções do relatório")
-        ttk.Checkbutton(
+        mode_row = tk.Frame(inner, bg=WHITE)
+        mode_row.pack(fill="x", pady=(0, 4))
+        tk.Label(
+            mode_row, text="Modelo", bg=WHITE, fg=MUTED,
+            font=(UI_FONT, 8), width=9, anchor="w",
+        ).pack(side="left")
+        self.modo_combo = ttk.Combobox(
+            mode_row, textvariable=self.modo_var, state="readonly",
+            values=["Completo", "Sucinto (rankings)"], width=28,
+            font=(UI_FONT, 8),
+        )
+        self.modo_combo.pack(side="left", padx=(5, 0))
+        self.modo_combo.bind(
+            "<<ComboboxSelected>>", lambda _e: self._on_mode_change()
+        )
+        self.chk_anexo = ttk.Checkbutton(
             inner, text="Incluir Anexo I — relação completa das ocorrências",
             variable=self.anexo_var,
-        ).pack(anchor="w", pady=1)
+        )
+        self.chk_anexo.pack(anchor="w", pady=1)
         ttk.Checkbutton(
             inner, text="Anonimizar nomes e dados pessoais nos trechos citados",
             variable=self.anon_var,
@@ -393,11 +447,11 @@ class SirmoApp(tk.Tk):
         )
         items = [
             "Capa institucional, ficha técnica e sumário executivo",
-            "Panorama quantitativo por tipo, meio, empresa, linha e município",
-            "Análise de conteúdo: temas, termos, criticidade e trechos",
-            "Matriz empresa × tema e focos de fiscalização",
-            "Conclusões e recomendações objetivas ao SINTRAN",
-            "Anexos: relação completa, dicionário de temas e notas técnicas",
+            "Recortes diário, semanal, quinzenal, mensal e anual",
+            "Rankings por tipo, meio, empresa, linha, município e veículo",
+            "Análise de conteúdo: temas, criticidade e trechos",
+            "Focos de fiscalização e recomendações ao SINTRAM",
+            "Modelo completo (com anexos) ou sucinto (rankings)",
         ]
         for item in items:
             row = tk.Frame(inner, bg=WHITE)
@@ -411,7 +465,7 @@ class SirmoApp(tk.Tk):
         tk.Label(
             inner,
             text="O histórico local permite comparar automaticamente com o "
-                 "mês anterior.",
+                 "ciclo anterior.",
             bg=WHITE, fg=MUTED, font=(UI_FONT, 7), wraplength=280,
             justify="left",
         ).pack(anchor="w", pady=(7, 0))
@@ -513,29 +567,85 @@ class SirmoApp(tk.Tk):
         if not path:
             return
         try:
-            meta = core.read_metadata(path)
+            report = core.load_report(path)
         except Exception as exc:
+            self._preview_report = None
+            self._segments_by_label = {}
             self.file_var.set(Path(path).name)
             self.period_var.set("Não foi possível ler o período")
             self.total_var.set("—")
             self._append_log(f"Falha ao ler a planilha: {exc}", "error")
             return
-        start = meta.get("periodo_inicio")
-        end = meta.get("periodo_fim")
-        period = core.period_label(start, end) if start and end else "—"
-        total = meta.get("total_declarado") or meta.get("total_linhas") or "—"
+        self._preview_report = report
         self.file_var.set(Path(path).name)
-        self.period_var.set(period)
-        self.total_var.set(f"{total}")
-        self._suggest_output_name(meta)
-        self._append_log(
-            f"Planilha selecionada: {Path(path).name} • {period} • {total} registros",
-            "info",
+        self._refresh_period_options(log=True)
+
+    def _refresh_period_options(self, log: bool = False):
+        if not self._preview_report:
+            return
+        periodicidade = self.periodicidade_var.get() or "Mensal"
+        segments = core.period_segments(
+            self._preview_report.df, periodicidade, self._preview_report.meta
         )
+        self._segments_by_label = {item["label"]: item for item in segments}
+        labels = [item["label"] for item in segments]
+        self.recorte_combo.configure(values=labels)
+        if labels:
+            self.recorte_var.set(labels[0])
+        else:
+            self.recorte_var.set("")
+        self._update_period_preview()
+        if log:
+            count = len(segments)
+            recorte_word = (
+                "recorte disponível" if count == 1 else "recortes disponíveis"
+            )
+            self._append_log(
+                f"Planilha selecionada: {Path(self.input_var.get()).name} • "
+                f"{periodicidade} • {count} {recorte_word}",
+                "info",
+            )
+
+    def _selected_segment(self) -> dict[str, Any] | None:
+        return self._segments_by_label.get(self.recorte_var.get())
+
+    def _update_period_preview(self):
+        if not self._preview_report:
+            return
+        segment = self._selected_segment()
+        if not segment:
+            self.period_var.set("—")
+            self.total_var.set("—")
+            return
+        self.period_var.set(
+            f"{segment['label']} ({segment['periodicidade']})"
+        )
+        self.total_var.set(f"{segment['count']}")
+        self._suggest_output_name(self._preview_report.meta)
+
+    def _on_mode_change(self):
+        sucinto = self.modo_var.get().startswith("Sucinto")
+        if sucinto:
+            self.anexo_var.set(False)
+            self.chk_anexo.configure(state="disabled")
+        else:
+            self.anexo_var.set(True)
+            self.chk_anexo.configure(state="normal")
+        self._update_period_preview()
 
     def _suggest_output_name(self, meta: dict[str, Any]):
-        key = meta.get("periodo_chave") or "periodo"
-        self.out_name_var.set(f"Relatorio_Ocorrencias_RMBH_{key}.pdf")
+        segment = self._selected_segment()
+        if not segment:
+            self.out_name_var.set("Relatorio_Ocorrencias_RMBH.pdf")
+            return
+        key = segment["key"]
+        periodicidade = segment["periodicidade_key"]
+        suffix = "" if periodicidade == "mensal" else f"_{periodicidade}"
+        if self.modo_var.get().startswith("Sucinto"):
+            suffix += "_sucinto"
+        self.out_name_var.set(
+            f"Relatorio_Ocorrencias_RMBH_{key}{suffix}.pdf"
+        )
 
     def _update_output_preview(self):
         try:
@@ -571,6 +681,13 @@ class SirmoApp(tk.Tk):
                 "O arquivo deve ser uma planilha .xls ou .xlsx do SATU.",
             )
             return
+        segment = self._selected_segment()
+        if not segment:
+            messagebox.showwarning(
+                "Recorte não selecionado",
+                "Selecione a periodicidade e o recorte antes de gerar.",
+            )
+            return
         out_path = self._output_path()
         try:
             out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -591,12 +708,19 @@ class SirmoApp(tk.Tk):
         self.progress.configure(mode="indeterminate")
         self.progress.start(12)
         self._clear_log()
-        self._append_log("Iniciando geração do relatório mensal.", "info")
+        modo = "sucinto" if self.modo_var.get().startswith("Sucinto") else "completo"
+        self._append_log(
+            f"Iniciando geração do relatório ({modo}, "
+            f"{segment['periodicidade'].lower()}).", "info"
+        )
 
         options = {
-            "anexo": bool(self.anexo_var.get()),
+            "anexo": bool(self.anexo_var.get()) and modo == "completo",
             "anonimizar": bool(self.anon_var.get()),
             "open_after": bool(self.open_var.get()),
+            "periodicidade": segment["periodicidade"],
+            "segmento": segment,
+            "modo": modo,
         }
         thread = threading.Thread(
             target=self._worker, args=(source, out_path, options), daemon=True
@@ -611,10 +735,20 @@ class SirmoApp(tk.Tk):
             log("Lendo a planilha do SATU…")
             report = core.load_report(source)
             log(
-                f"Registros lidos: {report.total} • período "
+                f"Arquivo: {report.total} {count_word(report.total, 'registro', 'registros')} • período original "
                 f"{core.format_date(report.meta['periodo_inicio'])} a "
-                f"{core.format_date(report.meta['periodo_fim'])} • "
-                f"{report.meta.get('periodo_label', '')}"
+                f"{core.format_date(report.meta['periodo_fim'])}"
+            )
+            segment = options.get("segmento")
+            if segment:
+                core.filter_report_period(
+                    report, segment, options.get("periodicidade", "Mensal")
+                )
+            log(
+                f"Recorte: {report.meta.get('periodo_label', '')} • "
+                f"{report.total} {count_word(report.total, 'registro', 'registros')} • "
+                f"{report.meta.get('periodicidade', 'Mensal')} • "
+                f"modelo {options.get('modo', 'completo')}"
             )
             for warning in report.warnings:
                 log(f"Aviso: {warning}", "warn")
@@ -631,7 +765,8 @@ class SirmoApp(tk.Tk):
             ]
             report.meta["criticidade_resumo"] = analysis["criticidade_resumo"]
             log(
-                f"Análise concluída: {len(analysis['temas'])} temas • "
+                f"Análise concluída: {len(analysis['temas'])} "
+f"{count_word(len(analysis['temas']), 'tema', 'temas')} • "
                 f"criticidade média "
                 f"{analysis['criticidade_resumo']['media']:.1f}".replace(".", ",")
                 + f" • {analysis['criticidade_resumo']['alta']} relatos de alta criticidade"
@@ -640,7 +775,8 @@ class SirmoApp(tk.Tk):
             log("Calculando indicadores quantitativos…")
             stats = core.build_stats(report.df, report.meta)
             previous = core.load_previous(
-                self.history_dir, report.meta["periodo_inicio"]
+                self.history_dir, report.meta["periodo_inicio"],
+                report.meta.get("periodicidade", "Mensal"),
             )
             comparison = core.compare_with_previous(stats, previous)
             if comparison:
@@ -649,7 +785,7 @@ class SirmoApp(tk.Tk):
                     f"carregada."
                 )
             else:
-                log("Sem histórico anterior: o comparativo será habilitado no próximo mês.")
+                log("Sem histórico anterior para esta periodicidade: o comparativo será habilitado no próximo ciclo.")
 
             log("Gerando textos e sínteses…")
             nar = narrative.build_narrative(report, stats, analysis, comparison)
@@ -798,15 +934,25 @@ class SirmoApp(tk.Tk):
                 payload = json.loads(file.read_text(encoding="utf-8"))
                 period = payload.get("periodo_label", "Período anterior")
                 total = payload.get("total", "—")
+                ciclo_word = count_word(
+                    len(files), "ciclo registrado", "ciclos registrados"
+                )
+                total_word = count_word(
+                    int(total) if str(total).isdigit() else 0,
+                    "manifestação", "manifestações",
+                )
                 self.history_lbl.configure(
-                    text=f"{len(files)} ciclo(s) registrado(s).\n"
-                         f"Último: {period} • {total} manifestações.\n"
+                    text=f"{len(files)} {ciclo_word}.\n"
+                         f"Último: {period} • {total} {total_word}.\n"
                          f"Arquivo: {file.name}"
                 )
                 return
             except Exception:
                 continue
-        self.history_lbl.configure(text=f"{len(files)} ciclo(s) registrado(s).")
+        ciclo_word = count_word(
+            len(files), "ciclo registrado", "ciclos registrados"
+        )
+        self.history_lbl.configure(text=f"{len(files)} {ciclo_word}.")
 
     def _clean_cache(self):
         cache = self.assets_dir / "cache"
@@ -856,15 +1002,16 @@ class SirmoApp(tk.Tk):
             "Unidade: STIM — Superintendência de Transporte Coletivo "
             "Intermunicipal e Metropolitano\n"
             "Vinculação: SUBMOB-SEINFRA\n\n"
-            "O SIRMO lê a planilha do SATU, organiza indicadores "
-            "quantitativos, realiza análise de conteúdo das descrições e "
-            "gera um relatório em PDF para subsidiar a fiscalização junto ao "
-            "SINTRAN.\n\n"
+            "O SIRMO lê a planilha do SATU, gera recortes diários, semanais, "
+            "quinzenais, mensais e anuais, organiza rankings por empresa, "
+            "linha e veículo, realiza análise de conteúdo e produz relatórios "
+            "completos ou sucintos para subsidiar a fiscalização junto ao "
+            "SINTRAM.\n\n"
             "• Processamento 100% local, sem envio de dados à internet.\n"
-            "• O histórico local permite comparação automática entre meses.\n"
+            "• O histórico local permite comparação automática entre ciclos.\n"
             "• A classificação temática é lexical e o índice de criticidade é "
             "uma triagem; não substituem a apuração individual.\n\n"
-            "Versão 1.0 • uso interno.",
+            "Versão 1.1 • uso interno.",
         )
 
     def _on_close(self):

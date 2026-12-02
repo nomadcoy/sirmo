@@ -9,7 +9,7 @@ import re
 import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -107,7 +107,7 @@ CONNECTORS = {
 }
 KEEP_UPPER = {
     "BH", "RMBH", "PED", "PCD", "UPA", "CEASA", "BR", "MG", "SEINFRA",
-    "STIM", "SUBMOB", "SINTRAN", "OGE", "SA", "LTDA", "EPP", "ME", "AV",
+    "STIM", "SUBMOB", "SINTRAM", "OGE", "SA", "LTDA", "EPP", "ME", "AV",
     "R", "TV", "PC", "S/A", "DER", "DER-MG", "CONCIDI", "EMITUR",
 }
 
@@ -201,6 +201,23 @@ def display_municipio(raw: str) -> str:
     if not raw:
         return "Não informado"
     return smart_title(raw)
+
+
+def parse_vehicle(raw: str) -> tuple[str, str, str]:
+    """Separa a placa e o prefixo/número do veículo."""
+    raw = clean_cell(raw)
+    if not raw:
+        return "", "", ""
+    match = re.match(
+        r"^\s*([A-Za-z0-9]{5,10})\s*(?:N[º°o]?\.?\s*([A-Za-z0-9-]+))?",
+        raw, re.I,
+    )
+    if match:
+        placa = match.group(1).upper()
+        numero = (match.group(2) or "").upper()
+        display = f"{placa} – Nº {numero}" if numero else placa
+        return placa, numero, display
+    return raw.upper(), "", raw
 
 
 def parse_line(raw: str) -> tuple[str, str, str]:
@@ -600,6 +617,9 @@ def load_report(path: str | Path) -> ReportData:
     frame["linha_num"], frame["linha_nome"], frame["linha"] = zip(
         *frame["linha_raw"].map(parse_line)
     )
+    frame["placa_id"], frame["veiculo_num"], frame["placa_display"] = zip(
+        *frame["placa"].map(parse_vehicle)
+    )
     frame["consorcio"] = frame["consorcio_raw"].map(display_company)
     frame["consorcio_curto"] = frame["consorcio_raw"].map(short_company)
     frame["municipio"] = frame["municipio_raw"].map(display_municipio)
@@ -644,6 +664,15 @@ def load_report(path: str | Path) -> ReportData:
     meta["periodo_curto"] = period_short(start, end)
     meta["periodo_chave"] = start.strftime("%Y-%m")
     meta["periodo_dias"] = (end - start).days + 1
+    meta["periodicidade"] = meta.get("periodicidade", "Mensal")
+    meta["periodicidade_key"] = meta.get(
+        "periodicidade_key", norm_key(meta["periodicidade"])
+    )
+    meta["recorte_key"] = meta.get("recorte_key", meta["periodo_chave"])
+    meta["recorte_label"] = meta.get("recorte_label", meta["periodo_label"])
+    meta["titulo_relatorio"] = meta.get(
+        "titulo_relatorio", "Relatório Mensal de Ocorrências"
+    )
     if "data_relatorio" not in meta:
         meta["data_relatorio"] = datetime.now().strftime("%d/%m/%Y %H:%M")
     meta["total"] = len(frame)
@@ -808,6 +837,45 @@ def build_stats(df: pd.DataFrame, meta: dict[str, Any] | None = None) -> dict[st
     stats["linhas_criticas"] = [item for item in linhas if item["count"] >= 5][:15]
     stats["n_linhas"] = len(linhas)
 
+    veiculos = []
+    identified = df[df["placa_id"].astype(str).str.strip() != ""]
+    identified_total = len(identified)
+    for placa, grp in identified.groupby("placa_id", sort=False):
+        fcount = Counter(x for lst in grp["tipo_demanda_familias"] for x in lst)
+        if "temas_list" in grp.columns:
+            temas = Counter(x for lst in grp["temas_list"] for x in lst)
+        else:
+            temas = Counter()
+        top_line = _mode(grp["linha"])
+        veiculos.append({
+            "placa": placa,
+            "numero": _mode(grp["veiculo_num"]) or "—",
+            "display": _mode(grp["placa_display"]) or placa,
+            "count": int(len(grp)),
+            "pct": _pct(len(grp), total),
+            "pct_identificados": _pct(len(grp), identified_total),
+            "consorcio": _mode(grp["consorcio"]),
+            "consorcio_curto": _mode(grp["consorcio_curto"]),
+            "linha": top_line,
+            "linha_n": int((grp["linha"] == top_line).sum()) if top_line else 0,
+            "linhas": int(grp["linha"].nunique()),
+            "municipio": _mode(grp["municipio"]),
+            "top_familia": fcount.most_common(1)[0][0] if fcount else FAMILY_OUTROS,
+            "top_tema": temas.most_common(1)[0][0] if temas else "",
+            "criticidade_media": _severity_mean(grp),
+            "alta_pct": _high_pct(grp),
+            "dias": int(grp["dia"].nunique()),
+        })
+    veiculos.sort(key=lambda item: (-item["count"], item["placa"]))
+    stats["veiculos"] = veiculos
+    stats["veiculos_top"] = veiculos[:15]
+    stats["n_veiculos"] = len(veiculos)
+    stats["veiculos_identificados"] = int(identified_total)
+    stats["veiculos_pct_total"] = _pct(identified_total, total)
+    stats["veiculos_recorrentes"] = [
+        item for item in veiculos if item["count"] >= 3
+    ]
+
     municipios = []
     for city, grp in df.groupby("municipio", sort=False):
         fcount = Counter(x for lst in grp["tipo_demanda_familias"] for x in lst)
@@ -862,6 +930,26 @@ def build_stats(df: pd.DataFrame, meta: dict[str, Any] | None = None) -> dict[st
     ]
     stats["pico_hora"] = max(stats["horas"], key=lambda item: item["count"])
 
+    month_counter = Counter(df["ano_mes"])
+    years = sorted({str(key)[:4] for key in month_counter})
+    stats["mensal"] = []
+    for key in sorted(month_counter):
+        year = str(key)[:4]
+        month = int(str(key)[5:7])
+        label = MONTHS_PT[month][:3]
+        if len(years) > 1:
+            label = f"{label}/{year[-2:]}"
+        stats["mensal"].append({
+            "label": label,
+            "key": str(key),
+            "count": int(month_counter[key]),
+            "pct": _pct(month_counter[key], total),
+        })
+    stats["pico_mes"] = (
+        max(stats["mensal"], key=lambda item: item["count"])
+        if stats["mensal"] else None
+    )
+
     top5 = sum(item["count"] for item in linhas[:5])
     top10 = sum(item["count"] for item in linhas[:10])
     top3c = sum(item["count"] for item in consorcios[:3])
@@ -888,6 +976,7 @@ def build_stats(df: pd.DataFrame, meta: dict[str, Any] | None = None) -> dict[st
         "n_municipios": int(df["municipio"].nunique()),
         "n_consorcios": int(df["consorcio"].nunique()),
         "n_linhas": int(df["linha"].nunique()),
+        "n_veiculos": int(df.loc[df["placa_id"].str.strip() != "", "placa_id"].nunique()),
         "n_solicitacoes": int(df["tipo_ocorrencia"].str.contains("Solicita", case=False).sum()),
         "n_denuncias": int(df["tipo_ocorrencia"].str.contains("Den", case=False).sum()),
         "n_duplicados_grupos": int(dup_groups),
@@ -932,14 +1021,157 @@ def compare_with_previous(stats: dict[str, Any], previous: dict[str, Any] | None
 
 
 # ---------------------------------------------------------------------------
+# Periodicidade e recortes
+# ---------------------------------------------------------------------------
+
+PERIODICIDADES = ["Mensal", "Diário", "Semanal", "Quinzenal", "Anual"]
+
+
+def periodicidade_title(periodicidade: str) -> str:
+    p = periodicidade if periodicidade in PERIODICIDADES else "Mensal"
+    return f"Relatório {p} de Ocorrências"
+
+
+def _short_range(start: date, end: date) -> str:
+    if start == end:
+        return start.strftime("%d/%m/%Y")
+    if start.year == end.year and start.month == end.month:
+        return f"{start.strftime('%d')}–{end.strftime('%d/%m/%Y')}"
+    if start.year == end.year:
+        return f"{start.strftime('%d/%m')} a {end.strftime('%d/%m/%Y')}"
+    return f"{start.strftime('%d/%m/%Y')} a {end.strftime('%d/%m/%Y')}"
+
+
+def _segment_meta(start: date, end: date, periodicidade: str,
+                  key: str, label: str) -> dict[str, Any]:
+    return {
+        "start": start,
+        "end": end,
+        "key": key,
+        "label": label,
+        "count": 0,
+        "periodicidade": periodicidade,
+        "periodicidade_key": norm_key(periodicidade),
+        "titulo_relatorio": periodicidade_title(periodicidade),
+        "periodo_label": label,
+        "periodo_curto": _short_range(start, end),
+    }
+
+
+def period_segments(df: pd.DataFrame, periodicidade: str,
+                    meta: dict[str, Any]) -> list[dict[str, Any]]:
+    """Lista os recortes disponíveis para a periodicidade escolhida."""
+    if periodicidade not in PERIODICIDADES:
+        periodicidade = "Mensal"
+    start = meta.get("periodo_inicio") or df["data"].min().date()
+    end = meta.get("periodo_fim") or df["data"].max().date()
+    day_counts = Counter(df["dia"])
+    segments: list[dict[str, Any]] = []
+
+    def add(seg_start: date, seg_end: date, key: str, label: str) -> None:
+        count = sum(
+            value for day, value in day_counts.items()
+            if seg_start <= day <= seg_end
+        )
+        if count <= 0:
+            return
+        item = _segment_meta(seg_start, seg_end, periodicidade, key, label)
+        item["count"] = int(count)
+        segments.append(item)
+
+    if periodicidade == "Diário":
+        for day in sorted(day_counts, reverse=True):
+            add(day, day, day.isoformat(), format_date(day))
+
+    elif periodicidade == "Semanal":
+        cursor = start - timedelta(days=start.weekday())
+        while cursor <= end:
+            seg_start = max(start, cursor)
+            seg_end = min(end, cursor + timedelta(days=6))
+            label = f"{format_date(seg_start)} a {format_date(seg_end)}"
+            key = f"{seg_start.isoformat()}_{seg_end.isoformat()}"
+            add(seg_start, seg_end, key, label)
+            cursor += timedelta(days=7)
+
+    elif periodicidade == "Quinzenal":
+        cursor = start
+        while cursor <= end:
+            seg_start = cursor
+            seg_end = min(end, cursor + timedelta(days=14))
+            label = f"{format_date(seg_start)} a {format_date(seg_end)}"
+            key = f"{seg_start.isoformat()}_{seg_end.isoformat()}"
+            add(seg_start, seg_end, key, label)
+            cursor = seg_end + timedelta(days=1)
+
+    elif periodicidade == "Anual":
+        for year in range(start.year, end.year + 1):
+            seg_start = max(start, date(year, 1, 1))
+            seg_end = min(end, date(year, 12, 31))
+            add(seg_start, seg_end, str(year), str(year))
+
+    else:  # Mensal
+        cursor = date(start.year, start.month, 1)
+        while cursor <= end:
+            if cursor.month == 12:
+                next_month = date(cursor.year + 1, 1, 1)
+            else:
+                next_month = date(cursor.year, cursor.month + 1, 1)
+            seg_start = max(start, cursor)
+            seg_end = min(end, next_month - timedelta(days=1))
+            label = f"{MONTHS_PT[seg_start.month]} de {seg_start.year}"
+            key = seg_start.strftime("%Y-%m")
+            add(seg_start, seg_end, key, label)
+            cursor = next_month
+
+    segments.sort(key=lambda item: item["start"], reverse=True)
+    return segments
+
+
+def filter_report_period(report: ReportData, segment: dict[str, Any],
+                         periodicidade: str) -> ReportData:
+    """Aplica um recorte temporal ao relatório já lido."""
+    start = segment["start"]
+    end = segment["end"]
+    mask = (report.df["data"].dt.date >= start) & (
+        report.df["data"].dt.date <= end
+    )
+    filtered = report.df[mask].copy().reset_index(drop=True)
+    if filtered.empty:
+        raise ValueError(
+            f"Não há registros no recorte selecionado "
+            f"({format_date(start)} a {format_date(end)})."
+        )
+    report.df = filtered
+    meta = report.meta
+    meta["periodo_inicio"] = start
+    meta["periodo_fim"] = end
+    meta["periodo_label"] = segment["label"]
+    meta["periodo_curto"] = segment["periodo_curto"]
+    meta["periodo_chave"] = segment["key"]
+    meta["periodo_dias"] = (end - start).days + 1
+    meta["periodicidade"] = segment["periodicidade"]
+    meta["periodicidade_key"] = segment["periodicidade_key"]
+    meta["recorte_key"] = segment["key"]
+    meta["recorte_label"] = segment["label"]
+    meta["titulo_relatorio"] = segment["titulo_relatorio"]
+    meta["total"] = len(filtered)
+    meta["total_declarado"] = len(filtered)
+    return report
+
+
+# ---------------------------------------------------------------------------
 # Histórico
 # ---------------------------------------------------------------------------
 
 def history_path(history_dir: str | Path, meta: dict[str, Any]) -> Path:
     directory = Path(history_dir)
     directory.mkdir(parents=True, exist_ok=True)
-    key = meta.get("periodo_chave") or datetime.now().strftime("%Y-%m")
-    return directory / f"sirmo_{key}.json"
+    key = meta.get("recorte_key") or meta.get("periodo_chave") \
+        or datetime.now().strftime("%Y-%m")
+    periodicidade = meta.get("periodicidade_key", "mensal")
+    if periodicidade == "mensal":
+        return directory / f"sirmo_{key}.json"
+    return directory / f"sirmo_{periodicidade}_{key}.json"
 
 
 def save_history(history_dir: str | Path, stats: dict[str, Any],
@@ -949,6 +1181,10 @@ def save_history(history_dir: str | Path, stats: dict[str, Any],
         "periodo_inicio": meta["periodo_inicio"].isoformat(),
         "periodo_fim": meta["periodo_fim"].isoformat(),
         "periodo_label": meta.get("periodo_label", ""),
+        "periodicidade": meta.get("periodicidade", "Mensal"),
+        "periodicidade_key": meta.get("periodicidade_key", "mensal"),
+        "recorte_key": meta.get("recorte_key", meta.get("periodo_chave", "")),
+        "recorte_label": meta.get("recorte_label", meta.get("periodo_label", "")),
         "gerado_em": datetime.now().isoformat(timespec="seconds"),
         "origem": Path(meta.get("source_path", "")).name,
         "pdf": pdf_path or "",
@@ -969,15 +1205,22 @@ def save_history(history_dir: str | Path, stats: dict[str, Any],
     return path
 
 
-def load_previous(history_dir: str | Path, current_start: date
+def load_previous(history_dir: str | Path, current_start: date,
+                  periodicidade: str = "Mensal"
                   ) -> dict[str, Any] | None:
     directory = Path(history_dir)
     if not directory.exists():
         return None
+    target = norm_key(periodicidade)
     candidates: list[tuple[date, dict[str, Any]]] = []
     for file in directory.glob("sirmo_*.json"):
         try:
             payload = json.loads(file.read_text(encoding="utf-8"))
+            payload_periodicidade = norm_key(
+                payload.get("periodicidade", "Mensal")
+            )
+            if payload_periodicidade != target:
+                continue
             end = date.fromisoformat(payload["periodo_fim"])
             if end < current_start:
                 candidates.append((end, payload))

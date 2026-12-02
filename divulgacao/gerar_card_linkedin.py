@@ -95,7 +95,7 @@ def main() -> None:
     draw.text((52, 210), "à fiscalização.", font=font(31, True), fill=WHITE)
     sub = (
         "Tecnologia local para transformar dados do SATU em prioridades "
-        "de fiscalização e evidências para o SINTRAN."
+        "de fiscalização e evidências para o SINTRAM."
     )
     y = 260
     for line in wrap(draw, sub, font(12), 600):
@@ -109,12 +109,12 @@ def main() -> None:
             "Classifica manifestações por tema, empresa, linha e criticidade.",
         ),
         (
-            "Análise quantitativa + qualitativa",
-            "Indicadores, trechos representativos e leitura explicativa.",
+            "Rankings acionáveis",
+            "Linhas, empresas e veículos com maior recorrência.",
         ),
         (
-            "Dossiê para o SINTRAN",
-            "PDF institucional com prioridades, reincidência e comparativo mensal.",
+            "Relatórios flexíveis",
+            "Diário, semanal, quinzenal, mensal ou anual; completo ou sucinto.",
         ),
         (
             "LGPD e processamento local",

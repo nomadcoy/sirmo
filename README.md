@@ -20,9 +20,9 @@
 
 ## Visão geral
 
-O SIRMO é uma aplicação local, em Python/Tkinter, que transforma a planilha mensal do SATU em um relatório institucional em PDF para apoiar a fiscalização da STIM junto ao SINTRAN.
+O SIRMO é uma aplicação local, em Python/Tkinter, que transforma a planilha do SATU em um relatório institucional em PDF para apoiar a fiscalização da STIM junto ao **SINTRAM — Sindicato das Empresas de Transporte de Passageiros Metropolitano**.
 
-Fluxo mensal:
+Fluxo de geração:
 
 ```text
 Exportação do SATU (.xls/.xlsx)
@@ -35,14 +35,16 @@ Indicadores, gráficos e triagem de criticidade
         ↓
 Relatório PDF institucional + histórico comparativo
         ↓
-Priorização da fiscalização e dossiê ao SINTRAN
+Priorização da fiscalização e dossiê ao SINTRAM
 ```
 
-O sistema foi desenhado para rodar **offline**, sem envio de dados a serviços externos e sem dependência de banco de dados. O histórico é local, em JSON, e permite comparação automática entre meses.
+O sistema foi desenhado para rodar **offline**, sem envio de dados a serviços externos e sem dependência de banco de dados. O histórico é local, em JSON, e permite comparação automática entre ciclos.
+
+A mesma base pode ser recortada em relatórios **diários, semanais, quinzenais, mensais ou anuais**, em dois modelos: **completo** (análise de conteúdo detalhada + anexos) ou **sucinto** (rankings, focos e recomendações).
 
 ---
 
-## Por que isso otimiza a fiscalização da STIM junto ao SINTRAN
+## Por que isso otimiza a fiscalização da STIM junto ao SINTRAM
 
 O ganho principal não é apenas “gerar um PDF”, mas **reduzir o esforço de triagem** e transformar centenas de manifestações em uma pauta objetiva de fiscalização.
 
@@ -72,7 +74,7 @@ A rotina manual de ler, classificar e tabular centenas de descrições livres é
 
 Isso libera a equipe para o que exige julgamento humano: apurar, confrontar evidências, notificar e acompanhar.
 
-### 3. Dossiê padronizado para o SINTRAN
+### 3. Dossiê padronizado para o SINTRAM
 
 O PDF entrega, no mesmo documento:
 
@@ -85,7 +87,7 @@ O PDF entrega, no mesmo documento:
 - anexo com a relação completa das ocorrências;
 - dicionário de temas e notas metodológicas.
 
-Isso reduz retrabalho de montagem e permite que a STIM encaminhe ao SINTRAN um material comparável mês a mês.
+Isso reduz retrabalho de montagem e permite que a STIM encaminhe ao SINTRAM um material comparável mês a mês.
 
 ### 4. Foco em reincidência e concentração
 
@@ -114,23 +116,36 @@ Isso cria uma série histórica auditável e permite avaliar se a notificação 
 
 | Momento | Ação | Produto |
 |---|---|---|
-| D+0 | Exportar o relatório do SATU e gerar o PDF no SIRMO | Relatório do mês |
+| D+0 | Exportar o relatório do SATU e gerar o PDF no SIRMO | Relatório do período |
 | D+1 | Validar total, avisos de consistência e sumário executivo | Leitura de consistência |
 | D+2 | Selecionar linhas/empresas prioritárias e casos de alta criticidade | Lista de apuração |
 | D+3 | Solicitar evidências (escala, telemetria, manutenção, imagens) | Dossiê de evidências |
 | D+5 | Notificar o consórcio/empresa e cobrar plano de ação | Notificação e plano |
-| D+10 | Encaminhar relatório e anexos ao SINTRAN | Processo de fiscalização |
-| Mês seguinte | Comparar indicadores e verificar redução/reincidência | Avaliação de efetividade |
+| D+10 | Encaminhar relatório e anexos ao SINTRAM | Processo de fiscalização |
+| Ciclo seguinte | Comparar indicadores e verificar redução/reincidência | Avaliação de efetividade |
 
-### 7. Indicadores sugeridos para acompanhamento
+### 7. Ranking de veículos recorrentes
+
+O relatório cruza a placa/prefixo do veículo com linha, consórcio, município, tema e criticidade. Isso permite:
+
+- identificar veículos que aparecem repetidamente em manifestações;
+- verificar se a recorrência está concentrada em uma linha ou em várias;
+- direcionar pedidos de manutenção, telemetria, escala e imagens;
+- distinguir falha pontual de problema operacional recorrente;
+- acompanhar se a troca de veículo ou a manutenção reduziu os relatos.
+
+O ranking considera apenas os registros com placa/prefixo preenchido. Como o campo pode estar incompleto ou divergente, a conferência com a escala e a telemetria é obrigatória antes de qualquer conclusão.
+
+### 8. Indicadores sugeridos para acompanhamento
 
 - total de manifestações e média diária;
 - percentual de relatos de alta criticidade;
-- linhas com 5 ou mais ocorrências no mês;
+- linhas com 5 ou mais ocorrências no período;
 - empresas com maior participação e maior criticidade média;
+- veículos com maior recorrência por placa;
 - temas mais recorrentes;
 - tempo entre notificação e resposta;
-- redução de reincidência no mês seguinte.
+- redução de reincidência no ciclo seguinte.
 
 > O SIRMO é instrumento de **triagem e priorização**. Ele não conclui responsabilidade, não substitui a apuração individual e não aplica penalidades automaticamente.
 
@@ -168,6 +183,7 @@ Isso cria uma série histórica auditável e permite avaliar se a notificação 
    - padroniza municípios, consórcios, meios de entrada e tipos de ocorrência;
    - converte datas e horários com tratamento de falhas;
    - separa número e nome da linha;
+   - separa placa e prefixo/número do veículo;
    - detecta relatos duplicados por similaridade textual.
 
 3. **Classificação multivalorada**
@@ -185,9 +201,9 @@ Isso cria uma série histórica auditável e permite avaliar se a notificação 
    - anonimização de nomes, e-mails, telefones, CPF e CNPJ.
 
 5. **Estatística e concentração**
-   - distribuições por tipo de ocorrência, meio, família, tipo de demanda, consórcio, linha e município;
-   - série diária, dia da semana e hora de inclusão;
-   - top linhas, top empresas, top municípios;
+   - distribuições por tipo de ocorrência, meio, família, tipo de demanda, consórcio, linha, município e veículo;
+   - série diária, mensal, dia da semana e hora de inclusão;
+   - top linhas, top empresas, top veículos e top municípios;
    - indicadores de concentração e reincidência.
 
 6. **Gráficos**
@@ -200,6 +216,7 @@ Isso cria uma série histórica auditável e permite avaliar se a notificação 
    - ReportLab/Platypus;
    - páginas A4 retrato e paisagem;
    - capa, seções, tabelas, callouts, citações e anexos;
+   - modelos **completo** e **sucinto**; o sucinto prioriza rankings, focos e recomendações;
    - **duas passagens** de build: a primeira conta as páginas; a segunda grava “Página X de Y” e mantém os bookmarks corretos;
    - se o arquivo de destino estiver aberto em um leitor de PDF, salva automaticamente uma versão `_atualizado.pdf` em vez de falhar.
 
@@ -207,6 +224,24 @@ Isso cria uma série histórica auditável e permite avaliar se a notificação 
    - cada geração salva `historico/sirmo_AAAA-MM.json`;
    - a geração seguinte localiza o período anterior e calcula variações;
    - se não houver histórico, o relatório informa que aquele é o primeiro ciclo.
+
+### Periodicidade e modelos de relatório
+
+A interface permite escolher:
+
+- **Mensal** — recorte padrão, normalmente o mês inteiro do arquivo;
+- **Diário** — um dia com registros;
+- **Semanal** — semanas de segunda a domingo;
+- **Quinzenal** — blocos de 15 dias a partir do início do período;
+- **Anual** — o ano do arquivo.
+
+Para cada periodicidade, a interface lista os recortes disponíveis e permite escolher qual será gerado. O nome do arquivo, o histórico e o comparativo respeitam o recorte escolhido.
+
+Também há dois modelos:
+
+- **Completo** — inclui análise de conteúdo detalhada, trechos por tema, perfil por consórcio e Anexo I com a relação completa;
+- **Sucinto** — prioriza sumário executivo, rankings, análise temática resumida, focos e recomendações.
+
 
 ### Análise de conteúdo e criticidade
 
@@ -334,13 +369,15 @@ Na primeira execução, o Windows pode levar alguns segundos para extrair os arq
 
 1. Abra o SIRMO.
 2. Selecione a planilha do SATU.
-3. Confira período e total detectados.
-4. Escolha a pasta de destino.
-5. Marque as opções desejadas:
-   - incluir Anexo I com a relação completa;
+3. Escolha a periodicidade (diária, semanal, quinzenal, mensal ou anual) e o recorte.
+4. Confira o período e o total do recorte.
+5. Escolha o modelo: completo ou sucinto.
+6. Escolha a pasta de destino.
+7. Marque as opções desejadas:
+   - incluir Anexo I com a relação completa (somente no modelo completo);
    - anonimizar dados pessoais nos trechos;
    - abrir o PDF ao concluir.
-6. Clique em **GERAR RELATÓRIO PDF**.
+8. Clique em **GERAR RELATÓRIO PDF**.
 
 ---
 
@@ -417,12 +454,12 @@ Confirme que **não** existem no commit:
 
 ## Divulgação
 
-O material de comunicação do projeto está em divulgacao/:
+O material de comunicação do projeto está em `divulgacao/`:
 
-- rtigo_linkedin.md: versão longa para LinkedIn Articles e versão curta para o feed;
-- linkedin_sirmo_1200x627.png: card 1200×627 para link/article;
-- gerar_card_linkedin.py: script reproduzível do card;
-- preview_relatorio_sintetico.png: capa de demonstração.
+- `artigo_linkedin.md`: versão longa para LinkedIn Articles e versão curta para o feed;
+- `linkedin_sirmo_1200x627.png`: card 1200×627 para link/article;
+- `gerar_card_linkedin.py`: script reproduzível do card;
+- `preview_relatorio_sintetico.png`: capa de demonstração.
 
 A imagem usa exclusivamente a base sintética e é identificada como demonstração. Nenhum dado real foi utilizado.
 
@@ -435,6 +472,7 @@ A imagem usa exclusivamente a base sintética e é identificada como demonstraç
 - O índice de criticidade é uma triagem, não uma conclusão pericial.
 - Percentuais de tipo de demanda e de temas não são mutuamente exclusivos.
 - A hora de inclusão no SATU não é necessariamente a hora da ocorrência.
+- A placa/prefixo pode estar ausente, incompleta ou divergente; o ranking de veículos deve ser conferido com escala e telemetria.
 - O relatório não estabelece nexo causal nem conclui responsabilidade.
 - A apuração individual, o contraditório e a verificação de evidências continuam sendo etapas humanas.
 
@@ -443,7 +481,7 @@ A imagem usa exclusivamente a base sintética e é identificada como demonstraç
 ## Roadmap
 
 - [ ] Testes automatizados para leitura, classificação e geração de PDF.
-- [ ] Integração com consultas ao SINTRAN/telemetria para confrontar viagens programadas e realizadas.
+- [ ] Integração com consultas ao SINTRAM/telemetria para confrontar viagens programadas e realizadas.
 - [ ] Comparação com bases de frota, escala e manutenção.
 - [ ] Indicadores de tempo de resposta e efetividade das notificações.
 - [ ] Exportação adicional em CSV/XLSX para painéis internos.

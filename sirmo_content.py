@@ -143,7 +143,7 @@ THEMES: tuple[Theme, ...] = (
             r"\brisco (?:mecanico|a vida|de acidente)\b",
         ),
         "Os episódios de segurança são os de maior potencial lesivo e devem "
-        "ser priorizados na fiscalização e no encaminhamento ao SINTRAN.",
+        "ser priorizados na fiscalização e no encaminhamento ao SINTRAM.",
     ),
     Theme(
         "itinerario",

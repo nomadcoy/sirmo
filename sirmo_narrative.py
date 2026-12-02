@@ -4,6 +4,7 @@ SIRMO - geração de textos sintéticos e explicativos do relatório.
 """
 from __future__ import annotations
 
+import re
 from datetime import date
 from typing import Any, Iterable
 
@@ -100,6 +101,26 @@ def _time_phrase(times: list[tuple[str, int]]) -> str:
 # Textos
 # ---------------------------------------------------------------------------
 
+SINGULAR = {
+    "relatos": "relato", "ocorrências": "ocorrência",
+    "manifestações": "manifestação", "linhas": "linha",
+    "municípios": "município", "registros": "registro",
+    "veículos": "veículo", "meses": "mês", "dias": "dia",
+    "temas": "tema", "casos": "caso",
+}
+
+
+def _fix_singular(text: str) -> str:
+    def repl(match: re.Match) -> str:
+        plural = match.group(1).lower()
+        return f"1 {SINGULAR.get(plural, plural)}"
+    return re.sub(
+        r"\b1 (relatos|ocorrências|manifestações|linhas|municípios|"
+        r"registros|veículos|meses|dias|temas|casos)\b",
+        repl, text, flags=re.IGNORECASE,
+    )
+
+
 def build_narrative(report: ReportData, stats: dict[str, Any],
                     content: dict[str, Any],
                     comparison: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -109,6 +130,7 @@ def build_narrative(report: ReportData, stats: dict[str, Any],
     start = meta["periodo_inicio"]
     end = meta["periodo_fim"]
     period = period_label(start, end)
+    periodicidade = meta.get("periodicidade", "Mensal")
     date_range = f"{format_date(start)} a {format_date(end)}"
 
     tipos_oc = stats["tipos_ocorrencia"]
@@ -135,6 +157,8 @@ def build_narrative(report: ReportData, stats: dict[str, Any],
     line1 = lines[0] if lines else None
     top5 = lines[:5]
     crit_lines = [line for line in lines if line["count"] >= 5]
+    veiculos = stats.get("veiculos", [])
+    veic1 = veiculos[0] if veiculos else None
     mun = stats["municipios"]
     mun1 = mun[0] if mun else None
     mun2 = mun[1] if len(mun) > 1 else None
@@ -230,6 +254,12 @@ def build_narrative(report: ReportData, stats: dict[str, Any],
             f"as cinco linhas mais recorrentes somam "
             f"{fmt_pct(conc['top5_linhas_pct'])} do total."
         )
+        if veic1 and veic1["count"] >= 2:
+            p3 += (
+                f" Entre os veículos identificados, a placa {veic1['placa']} "
+                f"aparece em {fmt_int(veic1['count'])} relatos, associada "
+                f"principalmente à linha {veic1['linha']}."
+            )
         resumo.append(p3)
 
     if tema1:
@@ -257,7 +287,7 @@ def build_narrative(report: ReportData, stats: dict[str, Any],
         resumo.append(p4)
 
     p5 = (
-        "Em síntese, o mês é marcado pela prevalência de falhas de "
+        "Em síntese, o período é marcado pela prevalência de falhas de "
         "pontualidade e oferta de viagens, combinadas com problemas de "
         "conservação, superlotação e episódios pontuais de segurança. "
         "A concentração em poucos consórcios e linhas permite direcionar a "
@@ -281,6 +311,12 @@ def build_narrative(report: ReportData, stats: dict[str, Any],
             f"O consórcio {cons1['curto']} responde por "
             f"{fmt_pct(cons1['pct'])} das manifestações; os três maiores "
             f"consórcios somam {fmt_pct(conc['top3_consorcios_pct'])}."
+        )
+    if veic1 and veic1["count"] >= 2:
+        achados.append(
+            f"O veículo de placa {veic1['placa']} aparece em "
+            f"{fmt_int(veic1['count'])} relatos, associado à linha "
+            f"{veic1['linha']}."
         )
     if fam1:
         achados.append(
@@ -371,6 +407,16 @@ def build_narrative(report: ReportData, stats: dict[str, Any],
             f"com cautela, pois se refere à data de inclusão da manifestação, "
             f"e não necessariamente à data da ocorrência."
         )
+    if stats.get("mensal"):
+        peak_month = stats.get("pico_mes")
+        leituras["mensal"] = (
+            f"A distribuição mensal mostra {qtd(len(stats['mensal']), 'mês', 'meses')} "
+            f"com registro. O maior volume ocorre em "
+            f"{peak_month['label']} ({fmt_int(peak_month['count'])}; "
+            f"{fmt_pct(peak_month['pct'])})."
+            if peak_month else
+            "Não há meses suficientes para a leitura mensal."
+        )
     if peak_hour:
         leituras["horas"] = (
             f"O maior volume de inclusões ocorre às {peak_hour['hora']:02d}h "
@@ -400,7 +446,22 @@ def build_narrative(report: ReportData, stats: dict[str, Any],
             f"({fmt_int(line1['count'])}; {fmt_pct(line1['pct'])}). As cinco "
             f"linhas mais citadas somam {fmt_pct(conc['top5_linhas_pct'])} do "
             f"total, e {qtd(len(crit_lines), 'linha', 'linhas')} atingem cinco "
-            f"ou mais ocorrências no mês."
+            f"ou mais ocorrências no período."
+        )
+    if veiculos:
+        top_veic = veiculos[:3]
+        veic_text = join_pt([
+            f"{item['placa']} ({fmt_int(item['count'])})"
+            for item in top_veic
+        ])
+        leituras["veiculos"] = (
+            f"Foram identificados "
+            f"{qtd(stats.get('n_veiculos', 0), 'veículo', 'veículos')} em "
+            f"{fmt_pct(stats.get('veiculos_pct_total', 0))} dos relatos. "
+            f"Os mais recorrentes são {veic_text}. "
+            f"A recorrência por placa é um indício operacional relevante, mas "
+            f"depende da qualidade do preenchimento e da conferência de "
+            f"mudanças de veículo na mesma linha."
         )
     if mun1:
         leituras["municipios"] = (
@@ -411,11 +472,18 @@ def build_narrative(report: ReportData, stats: dict[str, Any],
             f"linhas."
         )
     if tema1:
+        if tema2:
+            relation = (
+                f", seguido de {tema2['label']} ({fmt_pct(tema2['pct'])})"
+                + (f" e de {tema3['label']} ({fmt_pct(tema3['pct'])})."
+                   if tema3 else ".")
+            )
+        else:
+            relation = "."
         leituras["temas"] = (
-            f"{tema1['label']} é o tema mais presente ({fmt_pct(tema1['pct'])}), "
-            f"seguido de {tema2['label']} ({fmt_pct(tema2['pct'])})"
-            + (f" e de {tema3['label']} ({fmt_pct(tema3['pct'])})." if tema3 else ".")
-            + f" Ao todo, {fmt_pct(_pct(content['com_tema'], total))} dos relatos "
+            f"{tema1['label']} é o tema mais presente "
+            f"({fmt_pct(tema1['pct'])}){relation} "
+            f"Ao todo, {fmt_pct(_pct(content['com_tema'], total))} dos relatos "
             f"foram enquadrados em pelo menos um tema, com média de "
             f"{fmt_score(content['media_temas_por_relato'])} temas por relato."
         )
@@ -482,7 +550,7 @@ def build_narrative(report: ReportData, stats: dict[str, Any],
             "manutenção preventiva dos veículos utilizados.",
         "Segurança e conduta":
             "Recomenda-se apuração prioritária dos episódios de segurança e "
-            "encaminhamento dos indícios ao SINTRAN.",
+            "encaminhamento dos indícios ao SINTRAM.",
         "Atendimento no ponto e recusa":
             "Recomenda-se verificação de imagens, telemetria e escalas para "
             "apurar queima de parada e recusa de embarque.",
@@ -523,7 +591,7 @@ def build_narrative(report: ReportData, stats: dict[str, Any],
             )
         texto += recomendacao_tema.get(
             empresa["top_familia"],
-            "Recomenda-se acompanhamento mensal e verificação das causas "
+            "Recomenda-se acompanhamento periódico e verificação das causas "
             "recorrentes.",
         )
         empresas.append({"nome": empresa["nome"], "texto": texto})
@@ -533,9 +601,12 @@ def build_narrative(report: ReportData, stats: dict[str, Any],
     # ------------------------------------------------------------------
     conclusao = []
     if fam1:
+        if periodicidade == "Mensal":
+            recorte = f"O mês de {period.lower()}"
+        else:
+            recorte = f"O recorte {periodicidade.lower()} de {period}"
         conclusao.append(
-            f"O mês de {period.split(' de ')[0].lower() if ' de ' in period else period} "
-            f"de 2026 encerra com {fmt_int(total)} manifestações e um perfil "
+            f"{recorte} encerra com {fmt_int(total)} manifestações e um perfil "
             f"dominado por {fam1['label'].lower()} ({fmt_pct(fam1['pct'])}). "
             f"O problema não é difuso: ele se concentra em poucos consórcios e "
             f"linhas, o que favorece uma atuação de fiscalização cirúrgica."
@@ -560,7 +631,7 @@ def build_narrative(report: ReportData, stats: dict[str, Any],
     conclusao.append(
         "A leitura conjunta dos dados quantitativos e da análise de conteúdo "
         "fornece subsídio objetivo para notificação, apuração e eventual "
-        "encaminhamento ao SINTRAN. O relatório deve ser compreendido como "
+        "encaminhamento ao SINTRAM. O relatório deve ser compreendido como "
         "instrumento de triagem e priorização, e não como conclusão de "
         "responsabilidade sobre cada caso."
     )
@@ -583,6 +654,21 @@ def build_narrative(report: ReportData, stats: dict[str, Any],
                 f"{join_pt([t for t, _ in pontualidade['top_horarios'][:4]])}."
             ),
         })
+    if veiculos:
+        veic_top = veiculos[:5]
+        veic_focus = join_pt([
+            f"{item['placa']} ({fmt_int(item['count'])})"
+            for item in veic_top
+        ])
+        recomendacoes.append({
+            "titulo": "Fiscalização de veículos recorrentes",
+            "texto": (
+                f"Priorizar a verificação dos veículos {veic_focus}, "
+                f"confrontando placa, linha, escala e horários de operação. "
+                f"Para os casos de conservação e segurança, solicitar "
+                f"manutenção, telemetria e demais evidências operacionais."
+            ),
+        })
     if cons1:
         recomendacoes.append({
             "titulo": "Notificação e plano de ação por consórcio",
@@ -602,7 +688,7 @@ def build_narrative(report: ReportData, stats: dict[str, Any],
                 f"{fmt_pct(seguranca['alta_pct'])} estão na faixa alta. "
                 f"Priorizar a apuração dos casos que envolvem velocidade, uso "
                 f"de celular, porta aberta e risco de acidente, com "
-                f"encaminhamento ao SINTRAN quando cabível."
+                f"encaminhamento ao SINTRAM quando cabível."
             ),
         })
     if conservacao or acessibilidade:
@@ -640,18 +726,19 @@ def build_narrative(report: ReportData, stats: dict[str, Any],
             ),
         })
     recomendacoes.append({
-        "titulo": "Dossiê para o SINTRAN",
+        "titulo": "Dossiê para o SINTRAM",
         "texto": (
             "Encaminhar este relatório, com o anexo de ocorrências e os "
-            "trechos representativos, como dossiê mensal de fiscalização. "
+            "trechos representativos, como dossiê de fiscalização. "
             "A organização por consórcio, linha e tema permite individualizar "
             "os procedimentos e comprovar a materialidade dos relatos."
         ),
     })
     recomendacoes.append({
-        "titulo": "Rotina mensal de monitoramento",
+        "titulo": "Rotina de monitoramento",
         "texto": (
-            "Repetir a geração no mesmo formato a cada mês. O SIRMO registra "
+            "Repetir a geração no mesmo formato e na periodicidade escolhida. "
+            "O SIRMO registra "
             "um histórico local e, a partir do segundo ciclo, apresenta "
             "automaticamente a variação em relação ao período anterior."
         ),
@@ -700,12 +787,14 @@ def build_narrative(report: ReportData, stats: dict[str, Any],
             "maior criticidade de cada tema, com limite de extensão e "
             "anonimização de dados pessoais (nomes, telefones, e-mails, CPF e "
             "CNPJ). A íntegra das descrições permanece disponível no arquivo "
-            "de origem e no anexo deste relatório."
+            "de origem e na versão completa deste relatório."
         ),
         (
             f"Qualidade da base: {fmt_int(quality['com_veiculo'])} registros "
             f"({fmt_pct(_pct(quality['com_veiculo'], total))}) trazem placa ou "
-            f"prefixo do veículo; {qtd(quality['sem_info'], 'registro', 'registros')} "
+            f"prefixo do veículo, correspondendo a "
+            f"{qtd(quality.get('n_veiculos', 0), 'veículo distinto', 'veículos distintos')}; "
+            f"{qtd(quality['sem_info'], 'registro', 'registros')} "
             f"sem informação complementar; foram identificados "
             f"{fmt_int(quality['n_duplicados_grupos'])} grupos de relatos "
             f"semelhantes ({fmt_int(quality['n_duplicados_extras'])} registros "
@@ -725,6 +814,12 @@ def build_narrative(report: ReportData, stats: dict[str, Any],
             "A classificação temática é lexical e pode não captar ironia, "
             "contexto ou relatos muito curtos. Ela deve ser lida como triagem "
             "e complementada pela análise humana dos casos prioritários."
+        ),
+        (
+            "A placa/prefixo do veículo pode estar ausente, incompleta ou "
+            "digitada de forma divergente. O ranking de veículos considera "
+            "apenas os registros identificados e deve ser conferido com a "
+            "escala e a telemetria antes de qualquer conclusão."
         ),
         (
             "A hora de inclusão no SATU não é necessariamente a hora da "
@@ -784,6 +879,21 @@ def build_narrative(report: ReportData, stats: dict[str, Any],
         ("Alta (70 a 100)", "Envolve segurança, público prioritário, "
                             "agressão ou risco à vida."),
     ]
+
+    resumo[:] = [_fix_singular(item) for item in resumo]
+    achados[:] = [_fix_singular(item) for item in achados]
+    conclusao[:] = [_fix_singular(item) for item in conclusao]
+    metodologia[:] = [_fix_singular(item) for item in metodologia]
+    limitacoes[:] = [_fix_singular(item) for item in limitacoes]
+    comparativo[:] = [_fix_singular(item) for item in comparativo]
+    leituras = {key: _fix_singular(value) for key, value in leituras.items()}
+    tema_paragrafos = {
+        key: _fix_singular(value) for key, value in tema_paragrafos.items()
+    }
+    for item in empresas:
+        item["texto"] = _fix_singular(item["texto"])
+    for item in recomendacoes:
+        item["texto"] = _fix_singular(item["texto"])
 
     return {
         "resumo": resumo,

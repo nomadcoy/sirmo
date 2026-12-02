@@ -55,6 +55,10 @@ def esc(value: Any) -> str:
     return xml_escape(str(value if value is not None else ""))
 
 
+def count_label(value: int, singular: str, plural: str) -> str:
+    return singular if value == 1 else plural
+
+
 def fmt_date(value: Any) -> str:
     if isinstance(value, (datetime,)):
         return value.strftime("%d/%m/%Y")
@@ -546,11 +550,19 @@ class ReportBuilder:
         story += self.section_5()
         story += [CondPageBreak(9 * cm)]
         story += self.section_6()
-        if self.ctx.options.get("anexo", True):
-            story += [NextPageTemplate("landscape"), PageBreak()]
+        if self.ctx.options.get("modo", "completo") != "sucinto":
+            if self.ctx.options.get("anexo", True):
+                story += [NextPageTemplate("landscape"), PageBreak()]
+            else:
+                story += [PageBreak()]
+            story += self.section_7()
         else:
-            story += [PageBreak()]
-        story += self.section_7()
+            story += [Spacer(1, 8)]
+            story += [self.P(
+                "Versão sucinta. A versão completa inclui análise de conteúdo "
+                "detalhada, perfil por consórcio e Anexo I com a relação "
+                "completa das ocorrências.", "small",
+            )]
         story += [Spacer(1, 8), self.P("Fim do relatório.", "small")]
         return story
 
@@ -560,20 +572,24 @@ class ReportBuilder:
     def section_1(self) -> list[Any]:
         total = self.stats["total"]
         crit = self.content["criticidade_resumo"]
-        top_cons = self.stats["consorcios"][0] if self.stats["consorcios"] else None
+        modo = self.ctx.options.get("modo", "completo")
         out = self.section(1, "Sumário Executivo", "sec1")
         out.append(MetricStrip([
-            (f"{total}", "Manifestações", GRAPHITE),
-            (f"{self.stats['media_dia']:.1f}".replace(".", ","), "Média por dia", RED),
-            (f"{self.stats['qualidade']['n_linhas']}", "Linhas citadas", GRAPHITE_LIGHT),
-            (f"{self.stats['qualidade']['n_municipios']}", "Municípios", ROSE_DARK),
+        (f"{total}", count_label(total, "Manifestação", "Manifestações"), GRAPHITE),
+        (f"{self.stats['media_dia']:.1f}".replace(".", ","), "Média por dia", RED),
+        (f"{self.stats['qualidade']['n_linhas']}",
+         count_label(self.stats['qualidade']['n_linhas'],
+                     "Linha citada", "Linhas citadas"), GRAPHITE_LIGHT),
+        (f"{self.stats['qualidade']['n_municipios']}",
+         count_label(self.stats['qualidade']['n_municipios'],
+                     "Município", "Municípios"), ROSE_DARK),
             (f"{crit['alta']}", "Alta criticidade", RED_DARK),
         ]))
         out.append(Spacer(1, 10))
         for i, paragraph in enumerate(self.nar["resumo"]):
             out.append(self.P(paragraph, "lead" if i == 0 else "body"))
         out.append(Spacer(1, 3))
-        out += self.h2("Principais achados do mês", key="sec1_achados")
+        out += self.h2("Principais achados do período", key="sec1_achados")
         findings = self.nar["achados"][:6]
         box = Table([[self.bullets(findings, "bullet_small")]], colWidths=[CONTENT_W])
         box.setStyle(TableStyle([
@@ -587,12 +603,19 @@ class ReportBuilder:
         out.append(box)
         out.append(Spacer(1, 10))
         out += self.h2("Neste relatório", key="sec1_toc")
-        toc_rows = [
-            ["1", "Sumário executivo", "2", "Escopo, fonte e método"],
-            ["3", "Panorama quantitativo", "4", "Análise de conteúdo"],
-            ["5", "Correlações e focos de fiscalização", "6", "Conclusões e recomendações"],
-            ["7", "Anexos e dicionário de temas", "", ""],
-        ]
+        if modo == "sucinto":
+            toc_rows = [
+                ["1", "Sumário executivo", "2", "Escopo, fonte e método"],
+                ["3", "Rankings e panorama", "4", "Análise de conteúdo resumida"],
+                ["5", "Focos de fiscalização", "6", "Conclusões e recomendações"],
+            ]
+        else:
+            toc_rows = [
+                ["1", "Sumário executivo", "2", "Escopo, fonte e método"],
+                ["3", "Panorama quantitativo", "4", "Análise de conteúdo"],
+                ["5", "Correlações e focos de fiscalização", "6", "Conclusões e recomendações"],
+                ["7", "Anexos e dicionário de temas", "", ""],
+            ]
         toc_table = Table(
             [[self.P(a, "toc_num"), self.P(b, "toc"), self.P(c, "toc_num"), self.P(d, "toc")]
              for a, b, c, d in toc_rows],
@@ -607,11 +630,20 @@ class ReportBuilder:
         ]))
         out.append(toc_table)
         out.append(Spacer(1, 5))
-        out.append(self.P(
-            "Documento de uso interno, elaborado como subsídio à fiscalização "
-            "da STIM junto ao SINTRAN. A íntegra das manifestações consta no "
-            "Anexo I.", "small",
-        ))
+        if modo == "sucinto":
+            note = (
+                "Documento de uso interno, elaborado como subsídio à "
+                "fiscalização da STIM junto ao SINTRAM. Esta versão sucinta "
+                "prioriza rankings e recomendações; a íntegra das manifestações "
+                "consta na versão completa."
+            )
+        else:
+            note = (
+                "Documento de uso interno, elaborado como subsídio à "
+                "fiscalização da STIM junto ao SINTRAM. A íntegra das "
+                "manifestações consta no Anexo I."
+            )
+        out.append(self.P(note, "small"))
         return out
 
     # ------------------------------------------------------------------
@@ -619,6 +651,7 @@ class ReportBuilder:
     # ------------------------------------------------------------------
     def section_2(self) -> list[Any]:
         meta = self.meta
+        modo = self.ctx.options.get("modo", "completo")
         out = self.section(2, "Escopo, fonte e método", "sec2")
         out += self.h2("2.1 Base de dados", key="sec2_base")
         out.append(self.P(self.nar["metodologia"][0], "body"))
@@ -659,26 +692,41 @@ class ReportBuilder:
                 accent=ORANGE, bg="#F8EFE7",
             ))
             out.append(Spacer(1, 4))
-        out.append(self.P(
-            "As limitações metodológicas completas estão detalhadas no "
-            "Anexo III. Em síntese, a base é autodeclaratória, a classificação "
-            "temática é lexical e os percentuais de tipo de demanda e de temas "
-            "não são mutuamente exclusivos; a leitura deve ser complementada "
-            "pela apuração individual dos casos prioritários.",
-            "small",
-        ))
+        if modo == "sucinto":
+            note = (
+                "As limitações metodológicas completas estão na versão "
+                "completa do relatório. Em síntese, a base é autodeclaratória, "
+                "a classificação temática é lexical e os percentuais de tipo de "
+                "demanda e de temas não são mutuamente exclusivos; a leitura "
+                "deve ser complementada pela apuração individual dos casos "
+                "prioritários."
+            )
+        else:
+            note = (
+                "As limitações metodológicas completas estão detalhadas no "
+                "Anexo III. Em síntese, a base é autodeclaratória, a "
+                "classificação temática é lexical e os percentuais de tipo de "
+                "demanda e de temas não são mutuamente exclusivos; a leitura "
+                "deve ser complementada pela apuração individual dos casos "
+                "prioritários."
+            )
+        out.append(self.P(note, "small"))
         return out
 
     # ------------------------------------------------------------------
     # Seção 3
     # ------------------------------------------------------------------
     def section_3(self) -> list[Any]:
-        out = self.section(3, "Panorama quantitativo", "sec3")
+        modo = self.ctx.options.get("modo", "completo")
+        periodicidade = self.meta.get("periodicidade", "Mensal")
+        title = "Rankings e panorama" if modo == "sucinto" else "Panorama quantitativo"
+        out = self.section(3, title, "sec3")
         out.append(self.P(
             "Esta seção organiza a base em dimensões de gestão: tipo de "
             "ocorrência, meio de entrada, família e tipo de demanda, "
-            "consórcio/empresa, linha e município. Cada gráfico é acompanhado "
-            "de uma leitura sintética e, quando aplicável, de tabela de apoio.",
+            "consórcio/empresa, linha, município e veículo. Cada gráfico é "
+            "acompanhado de uma leitura sintética e, quando aplicável, de "
+            "tabela de apoio.",
             "body",
         ))
 
@@ -689,24 +737,41 @@ class ReportBuilder:
             "tipo_ocorrencia", width_cm=15.8, max_h_cm=8.4,
         )
 
-        out += self.h2("3.2 Evolução diária", key="sec3_diario")
-        out += self.chart(
-            "diario", "Evolução diária das manifestações no período de referência.",
-            "diario", width_cm=16.4, max_h_cm=8.4,
-        )
-
-        out += self.h2("3.3 Dia da semana e hora de inclusão", key="sec3_tempo")
-        out += self.chart(
-            "semana", "Distribuição das manifestações pelo dia da semana de inclusão.",
-            "semana", width_cm=15.8, max_h_cm=8.0,
-        )
-        out += self.chart(
-            "horas", "Distribuição das manifestações pela hora de inclusão no SATU.",
-            "horas", width_cm=16.2, max_h_cm=8.2,
-        )
+        out += self.h2("3.2 Evolução temporal", key="sec3_tempo")
+        if periodicidade == "Diário":
+            out += self.chart(
+                "horas", "Distribuição das manifestações pela hora de inclusão no SATU.",
+                "horas", width_cm=16.2, max_h_cm=8.2,
+            )
+        elif periodicidade == "Anual":
+            out += self.chart(
+                "mensal", "Distribuição mensal das manifestações no período.",
+                "mensal", width_cm=16.0, max_h_cm=8.4,
+            )
+            out += self.chart(
+                "semana", "Distribuição das manifestações pelo dia da semana de inclusão.",
+                "semana", width_cm=15.8, max_h_cm=8.0,
+            )
+            out += self.chart(
+                "horas", "Distribuição das manifestações pela hora de inclusão no SATU.",
+                "horas", width_cm=16.2, max_h_cm=8.2,
+            )
+        else:
+            out += self.chart(
+                "diario", "Evolução diária das manifestações no período de referência.",
+                "diario", width_cm=16.4, max_h_cm=8.4,
+            )
+            out += self.chart(
+                "semana", "Distribuição das manifestações pelo dia da semana de inclusão.",
+                "semana", width_cm=15.8, max_h_cm=8.0,
+            )
+            out += self.chart(
+                "horas", "Distribuição das manifestações pela hora de inclusão no SATU.",
+                "horas", width_cm=16.2, max_h_cm=8.2,
+            )
 
         out.append(CondPageBreak(11.0 * cm))
-        out += self.h2("3.4 Famílias e tipos de demanda", key="sec3_demanda")
+        out += self.h2("3.3 Famílias e tipos de demanda", key="sec3_demanda")
         out += self.chart(
             "familias", "Famílias de tipo de demanda mais frequentes.",
             "familias", width_cm=15.6, max_h_cm=10.4,
@@ -717,7 +782,7 @@ class ReportBuilder:
         )
 
         out.append(CondPageBreak(11.0 * cm))
-        out += self.h2("3.5 Consórcios e empresas", key="sec3_consorcios")
+        out += self.h2("3.4 Consórcios e empresas", key="sec3_consorcios")
         out += self.chart(
             "consorcios", "Manifestações por consórcio/empresa.",
             "consorcios", width_cm=15.4, max_h_cm=9.0,
@@ -743,7 +808,7 @@ class ReportBuilder:
         ))
 
         out.append(CondPageBreak(11.0 * cm))
-        out += self.h2("3.6 Linhas com maior incidência", key="sec3_linhas")
+        out += self.h2("3.5 Linhas com maior incidência", key="sec3_linhas")
         out += self.chart(
             "linhas", "Linhas com maior número de ocorrências no período.",
             "linhas", width_cm=15.8, max_h_cm=11.2,
@@ -765,7 +830,7 @@ class ReportBuilder:
         ))
 
         out.append(CondPageBreak(11.0 * cm))
-        out += self.h2("3.7 Municípios da ocorrência", key="sec3_municipios")
+        out += self.h2("3.6 Municípios da ocorrência", key="sec3_municipios")
         out += self.chart(
             "municipios", "Manifestações por município da ocorrência.",
             "municipios", width_cm=15.6, max_h_cm=10.6,
@@ -785,12 +850,84 @@ class ReportBuilder:
             mun_rows, [3.2, 0.8, 0.9, 3.4, 5.4, 1.0, 1.1],
             ["L", "R", "R", "L", "L", "C", "C"], size="tiny",
         ))
+
+        out.append(CondPageBreak(11.0 * cm))
+        out += self.h2("3.7 Veículos com maior recorrência", key="sec3_veiculos")
+        out += self.chart(
+            "veiculos", "Veículos com mais ocorrências identificadas por placa.",
+            "veiculos", width_cm=15.6, max_h_cm=10.8,
+        )
+        veic_rows = []
+        for item in self.stats.get("veiculos_top", [])[:15]:
+            veic_rows.append([
+                item["display"], f"{item['count']}",
+                f"{item['pct']:.1f}".replace(".", ",") + "%",
+                item["consorcio_curto"], item["linha"],
+                item["municipio"], item["top_familia"],
+                f"{item['criticidade_media']:.1f}".replace(".", ",") if item["criticidade_media"] is not None else "—",
+            ])
+        out.append(Spacer(1, 4))
+        out.append(self.make_table(
+            ["Placa / Nº", "N", "%", "Consórcio", "Linha", "Município", "Família principal", "Crit."],
+            veic_rows, [2.6, 0.7, 0.8, 2.4, 4.2, 2.1, 3.2, 0.9],
+            ["L", "R", "R", "L", "L", "L", "L", "C"], size="tiny",
+        ))
+        veic_pct = f"{self.stats.get('veiculos_pct_total', 0):.1f}".replace(".", ",")
+        out.append(self.P(
+            f"Placa/prefixo identificado em "
+            f"{count_label(self.stats.get('veiculos_identificados', 0), 'registro', 'registros')} "
+            f"({veic_pct}% do total). O ranking considera apenas os registros "
+            f"com veículo identificado; a mesma placa pode aparecer em linhas "
+            f"distintas.",
+            "tiny",
+        ))
         return out
+
 
     # ------------------------------------------------------------------
     # Seção 4
     # ------------------------------------------------------------------
     def section_4(self) -> list[Any]:
+        modo = self.ctx.options.get("modo", "completo")
+        if modo == "sucinto":
+            out = self.section(4, "Análise de conteúdo resumida", "sec4")
+            out.append(self.P(
+                "A versão sucinta mantém a leitura temática essencial e a "
+                "distribuição de criticidade. A íntegra dos temas, os trechos "
+                "por categoria e o perfil por consórcio estão na versão completa.",
+                "body",
+            ))
+            out += self.h2("4.1 Temas identificados", key="sec4_temas")
+            out += self.chart(
+                "temas", "Temas identificados nas informações complementares.",
+                "temas", width_cm=15.7, max_h_cm=11.0,
+            )
+            out += self.h2("4.2 Índice de criticidade", key="sec4_criticidade")
+            out += self.chart(
+                "criticidade", "Distribuição do índice de criticidade dos relatos.",
+                "criticidade", width_cm=14.4, max_h_cm=7.4,
+            )
+            out.append(self.make_table(
+                ["Faixa", "Leitura"],
+                [[label, desc] for label, desc in self.nar["criticidade_legenda"]],
+                [4.2, 12.7], ["L", "L"], size="small",
+            ))
+            out.append(CondPageBreak(6.5 * cm))
+            out += self.h2("4.3 Casos de maior criticidade", key="sec4_casos")
+            case_rows = []
+            for case in self.nar["casos_criticos"]:
+                case_rows.append([
+                    case["num"], case["data"], case["linha"], case["empresa"],
+                    case["municipio"], f"{case['score']}",
+                    " | ".join(case["temas"][:2]),
+                ])
+            out.append(self.make_table(
+                ["Nº", "Data", "Linha", "Consórcio", "Município", "Crit.", "Temas"],
+                case_rows, [1.7, 1.4, 4.3, 2.5, 2.3, 1.0, 3.9],
+                ["L", "C", "L", "L", "L", "C", "L"], size="tiny",
+            ))
+            return out
+
         out = self.section(4, "Análise de conteúdo", "sec4")
         out.append(self.P(
             "A análise de conteúdo examina as descrições livres das "
@@ -889,12 +1026,94 @@ class ReportBuilder:
     # ------------------------------------------------------------------
     # Seção 5
     # ------------------------------------------------------------------
+    def _comparison_block(self) -> list[Any]:
+        out: list[Any] = []
+        if self.ctx.comparison:
+            for paragraph in self.nar["comparativo"]:
+                out.append(self.P(paragraph, "body"))
+            rows = []
+            for item in sorted(self.ctx.comparison["familias"],
+                               key=lambda x: -x["anterior"])[:8]:
+                rows.append([
+                    item["label"], f"{item['anterior']}", f"{item['atual']}",
+                    ("+" if item["abs"] > 0 else "") + f"{item['abs']}",
+                    ("+" if (item["pct"] or 0) > 0 else "") +
+                    (f"{item['pct']:.1f}".replace(".", ",") + "%"
+                     if item["pct"] is not None else "—"),
+                ])
+            out.append(self.make_table(
+                ["Família de demanda", "Anterior", "Atual", "Variação", "%"],
+                rows, [7.8, 2.1, 2.1, 2.3, 2.2],
+                ["L", "R", "R", "R", "R"], size="small",
+            ))
+        else:
+            out.append(self.callout(
+                self.nar["comparativo"][0], label="Histórico do SIRMO",
+                accent=BLUE, bg=LIGHT_2,
+            ))
+        return out
+
+    def _focus_box(self) -> Table:
+        top_linhas = self.stats["linhas"][:5]
+        top_cons = self.stats["consorcios"][:3]
+        top_veic = self.stats.get("veiculos", [])[:3]
+        top_temas = self.content["temas"][:3]
+        focus = [
+            "Linhas: " + "; ".join(
+                f"{item['linha']} ({item['count']})" for item in top_linhas
+            ) + ".",
+            "Consórcios/empresas: " + "; ".join(
+                f"{item['nome']} ({item['count']})" for item in top_cons
+            ) + ".",
+            "Temas: " + "; ".join(
+                f"{item['label']} ({item['count']})" for item in top_temas
+            ) + ".",
+        ]
+        if top_veic:
+            focus.insert(1, "Veículos: " + "; ".join(
+                f"{item['placa']} ({item['count']})" for item in top_veic
+            ) + ".")
+        focus.append(
+            "Criticidade: " + f"{self.content['criticidade_resumo']['alta']} "
+            f"relatos na faixa alta ("
+            f"{self.content['criticidade_resumo']['alta_pct']:.1f}".replace(".", ",")
+            + "% do total)."
+        )
+        box = Table([[self.bullets(focus, "bullet_small")]],
+                    colWidths=[CONTENT_W])
+        box.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), HexColor(LIGHT_2)),
+            ("LINEBEFORE", (0, 0), (0, 0), 3.0, HexColor(TEAL)),
+            ("LEFTPADDING", (0, 0), (-1, -1), 10),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 10),
+            ("TOPPADDING", (0, 0), (-1, -1), 7),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+        ]))
+        return box
+
     def section_5(self) -> list[Any]:
+        modo = self.ctx.options.get("modo", "completo")
+        if modo == "sucinto":
+            out = self.section(5, "Focos de fiscalização", "sec5")
+            out.append(self.P(
+                "A versão sucinta concentra a priorização de linhas, "
+                "consórcios, veículos e temas. As tabelas analíticas completas "
+                "estão na versão completa do relatório.",
+                "body",
+            ))
+            out += self.h2("5.1 Focos prioritários", key="sec5_focos")
+            out.append(self._focus_box())
+            out.append(CondPageBreak(6.5 * cm))
+            out += self.h2("5.2 Comparativo com o período anterior",
+                           key="sec5_comparativo")
+            out += self._comparison_block()
+            return out
+
         out = self.section(5, "Correlações e focos de fiscalização", "sec5")
         out.append(self.P(
             "Esta seção cruza volume, recorrência e criticidade para indicar "
             "onde a fiscalização tende a obter maior efeito. A priorização "
-            "combina a quantidade de manifestações, a persistência no mês e a "
+            "combina a quantidade de manifestações, a persistência no período e a "
             "gravidade dos relatos.", "body",
         ))
 
@@ -942,59 +1161,11 @@ class ReportBuilder:
 
         out.append(CondPageBreak(6.5 * cm))
         out += self.h2("5.3 Comparativo com o período anterior", key="sec5_comparativo")
-        if self.ctx.comparison:
-            for paragraph in self.nar["comparativo"]:
-                out.append(self.P(paragraph, "body"))
-            rows = []
-            for item in sorted(self.ctx.comparison["familias"],
-                               key=lambda x: -x["anterior"])[:8]:
-                rows.append([
-                    item["label"], f"{item['anterior']}", f"{item['atual']}",
-                    ("+" if item["abs"] > 0 else "") + f"{item['abs']}",
-                    ("+" if (item["pct"] or 0) > 0 else "") +
-                    (f"{item['pct']:.1f}".replace(".", ",") + "%" if item["pct"] is not None else "—"),
-                ])
-            out.append(self.make_table(
-                ["Família de demanda", "Anterior", "Atual", "Variação", "%"],
-                rows, [7.8, 2.1, 2.1, 2.3, 2.2],
-                ["L", "R", "R", "R", "R"], size="small",
-            ))
-        else:
-            out.append(self.callout(
-                self.nar["comparativo"][0], label="Histórico do SIRMO",
-                accent=BLUE, bg=LIGHT_2,
-            ))
+        out += self._comparison_block()
 
         out.append(CondPageBreak(6.5 * cm))
         out += self.h2("5.4 Focos prioritários", key="sec5_focos")
-        top_linhas = self.stats["linhas"][:5]
-        top_cons = self.stats["consorcios"][:3]
-        top_temas = self.content["temas"][:3]
-        focus = [
-            "Linhas: " + "; ".join(
-                f"{item['linha']} ({item['count']})" for item in top_linhas
-            ) + ".",
-            "Consórcios/empresas: " + "; ".join(
-                f"{item['nome']} ({item['count']})" for item in top_cons
-            ) + ".",
-            "Temas: " + "; ".join(
-                f"{item['label']} ({item['count']})" for item in top_temas
-            ) + ".",
-            "Criticidade: " + f"{self.content['criticidade_resumo']['alta']} "
-            f"relatos na faixa alta ("
-            f"{self.content['criticidade_resumo']['alta_pct']:.1f}".replace(".", ",")
-            + "% do total).",
-        ]
-        box = Table([[self.bullets(focus, "bullet_small")]], colWidths=[CONTENT_W])
-        box.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, -1), HexColor(LIGHT_2)),
-            ("LINEBEFORE", (0, 0), (0, 0), 3.0, HexColor(TEAL)),
-            ("LEFTPADDING", (0, 0), (-1, -1), 10),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 10),
-            ("TOPPADDING", (0, 0), (-1, -1), 7),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
-        ]))
-        out.append(box)
+        out.append(self._focus_box())
         return out
 
     # ------------------------------------------------------------------
@@ -1007,7 +1178,7 @@ class ReportBuilder:
             out.append(self.P(paragraph, "body"))
 
         out.append(CondPageBreak(6.5 * cm))
-        out += self.h2("6.2 Recomendações ao SINTRAN", key="sec6_recomendacoes")
+        out += self.h2("6.2 Recomendações ao SINTRAM", key="sec6_recomendacoes")
         for i, rec in enumerate(self.nar["recomendacoes"], start=1):
             out.append(self.P(f"{i:02d}. {rec['titulo']}", "rec_title"))
             out.append(self.P(rec["texto"], "body"))
@@ -1016,7 +1187,7 @@ class ReportBuilder:
         out += self.h2("6.3 Encaminhamento", key="sec6_encaminhamento")
         out.append(self.callout(
             "O presente relatório e seus anexos constituem subsídio técnico "
-            "para a atuação da STIM junto ao SINTRAN. Recomenda-se que a "
+            "para a atuação da STIM junto ao SINTRAM. Recomenda-se que a "
             "notificação e a apuração observem a ordem de prioridade indicada "
             "na seção 5, com preservação da íntegra das manifestações e dos "
             "dados pessoais dos usuários.",
@@ -1162,7 +1333,7 @@ class ReportBuilder:
             ("Frequência por documento", "Número de manifestações que contêm o termo, e não a contagem bruta de ocorrências."),
             ("OGE", "Ouvidoria-Geral do Estado de Minas Gerais."),
             ("SATU", "Sistema de Atendimento ao Usuário do Transporte Metropolitano."),
-            ("SINTRAN", "Instância de fiscalização e regulação do transporte metropolitano."),
+            ("SINTRAM", "Sindicato das Empresas de Transporte de Passageiros Metropolitano."),
             ("RMBH", "Região Metropolitana de Belo Horizonte."),
         ]
         out.append(self.make_table(
@@ -1373,11 +1544,11 @@ def draw_cover(c: canvas.Canvas, ctx: ReportContext) -> None:
     c.setFillColor(HexColor(RED))
     c.setFont(FONT_BOLD, 8.0)
     c.drawString(1.55 * cm, 0.525 * PAGE_H,
-                 "SUBSÍDIO À FISCALIZAÇÃO • SINTRAN")
+                 "SUBSÍDIO À FISCALIZAÇÃO • SINTRAM")
     c.setFillColor(HexColor(GRAPHITE))
     c.setFont(FONT_BOLD, 25)
     c.drawString(1.55 * cm, 0.455 * PAGE_H,
-                 "Relatório Mensal de Ocorrências")
+                 meta.get("titulo_relatorio", "Relatório Mensal de Ocorrências"))
     c.setFillColor(HexColor(GRAY))
     c.setFont(FONT_REGULAR, 10.0)
     _draw_text_block(
@@ -1397,15 +1568,24 @@ def draw_cover(c: canvas.Canvas, ctx: ReportContext) -> None:
     c.drawString(
         badge_x + 0.28 * cm, badge_y + 0.27 * cm,
         f"{meta['periodo_label'].upper()}  •  "
-        f"{fmt_date(meta['periodo_inicio'])} A {fmt_date(meta['periodo_fim'])}",
+        f"{meta.get('periodicidade', 'Mensal').upper()}",
     )
+    if ctx.options.get("modo", "completo") == "sucinto":
+        c.setFillColor(HexColor(RED))
+        c.setFont(FONT_BOLD, 6.4)
+        c.drawString(badge_x + 0.28 * cm, badge_y - 0.38 * cm,
+                     "VERSÃO SUCINTA • RANKINGS")
 
     # cards
     cards = [
-        (f"{total}", "Manifestações", GRAPHITE),
+        (f"{total}", count_label(total, "Manifestação", "Manifestações"), GRAPHITE),
         (f"{stats['media_dia']:.1f}".replace(".", ","), "Média por dia", RED),
-        (f"{stats['qualidade']['n_linhas']}", "Linhas citadas", GRAPHITE_LIGHT),
-        (f"{stats['qualidade']['n_municipios']}", "Municípios", ROSE_DARK),
+        (f"{stats['qualidade']['n_linhas']}",
+         count_label(stats['qualidade']['n_linhas'],
+                     "Linha citada", "Linhas citadas"), GRAPHITE_LIGHT),
+        (f"{stats['qualidade']['n_municipios']}",
+         count_label(stats['qualidade']['n_municipios'],
+                     "Município", "Municípios"), ROSE_DARK),
         (f"{crit['alta']}", "Alta criticidade", RED_DARK),
     ]
     card_gap = 0.20 * cm
@@ -1446,7 +1626,7 @@ def draw_cover(c: canvas.Canvas, ctx: ReportContext) -> None:
     c.setFillColor(HexColor(RED))
     c.setFont(FONT_BOLD, 6.6)
     c.drawString(box_x + 0.35 * cm, box_y + box_h - 0.55 * cm,
-                 "PRINCIPAIS ACHADOS DO MÊS")
+                 "PRINCIPAIS ACHADOS DO PERÍODO")
     y = box_y + box_h - 0.94 * cm
     for bullet in ctx.narrative["achados"][:3]:
         c.setFillColor(HexColor(RED))
@@ -1472,7 +1652,7 @@ def draw_cover(c: canvas.Canvas, ctx: ReportContext) -> None:
     c.setFillColor(HexColor(GRAY))
     c.setFont(FONT_REGULAR, 6.5)
     c.drawString(1.55 * cm, 0.027 * PAGE_H,
-                 "STIM • SUBMOB-SEINFRA • Documento de uso interno • Subsídio à fiscalização junto ao SINTRAN")
+                 "STIM • SUBMOB-SEINFRA • Documento de uso interno • Subsídio à fiscalização junto ao SINTRAM")
     c.drawRightString(
         PAGE_W - 1.55 * cm, 0.027 * PAGE_H,
         f"Fonte: SATU • Emitido em {ctx.generated_at.strftime('%d/%m/%Y %H:%M')}",
@@ -1496,8 +1676,12 @@ def draw_portrait_page(c: canvas.Canvas, doc) -> None:
     c.drawString(LM + 0.64 * cm, PAGE_H - 1.10 * cm, "SIRMO")
     c.setFillColor(HexColor(MUTED))
     c.setFont(FONT_REGULAR, 6.8)
-    c.drawString(LM + 1.61 * cm, PAGE_H - 1.10 * cm,
-                 "|  STIM • Relatório Mensal de Ocorrências")
+    c.drawString(
+        LM + 1.61 * cm, PAGE_H - 1.10 * cm,
+        "|  STIM • " + ctx.report.meta.get(
+            "titulo_relatorio", "Relatório Mensal de Ocorrências"
+        ),
+    )
     c.drawRightString(PAGE_W - RM, PAGE_H - 1.10 * cm,
                       f"{ctx.report.meta['periodo_curto']}  •  "
                       f"{ctx.generated_at.strftime('%d/%m/%Y')}")
@@ -1539,8 +1723,12 @@ def draw_landscape_page(c: canvas.Canvas, doc) -> None:
     c.drawString(LAND_LM + 0.48 * cm, LAND_H - 0.78 * cm, "SIRMO")
     c.setFillColor(HexColor(MUTED))
     c.setFont(FONT_REGULAR, 6.4)
-    c.drawString(LAND_LM + 1.32 * cm, LAND_H - 0.78 * cm,
-                 "|  STIM • Relatório Mensal de Ocorrências  •  Anexo I")
+    c.drawString(
+        LAND_LM + 1.32 * cm, LAND_H - 0.78 * cm,
+        "|  STIM • " + ctx.report.meta.get(
+            "titulo_relatorio", "Relatório Mensal de Ocorrências"
+        ) + "  •  Anexo I",
+    )
     c.drawRightString(LAND_W - LAND_RM, LAND_H - 0.78 * cm,
                       f"{ctx.report.meta['periodo_curto']}  •  {ctx.generated_at.strftime('%d/%m/%Y')}")
     c.setStrokeColor(HexColor(RED))
@@ -1571,11 +1759,12 @@ def _make_doc(pdf_path: str, ctx: ReportContext) -> BaseDocTemplate:
     doc = BaseDocTemplate(
         pdf_path, pagesize=A4,
         leftMargin=LM, rightMargin=RM, topMargin=TM, bottomMargin=BM,
-        title=f"Relatório Mensal de Ocorrências – {meta.get('periodo_label', '')}",
+        title=f"{meta.get('titulo_relatorio', 'Relatório Mensal de Ocorrências')} – "
+              f"{meta.get('periodo_label', '')}",
         author="STIM / SUBMOB-SEINFRA",
-        subject="Relatório mensal de ocorrências do transporte metropolitano da RMBH",
+        subject="Relatório de ocorrências do transporte metropolitano da RMBH",
         creator="SIRMO – Sistema de Inteligência para Relatórios Mensais de Ocorrências",
-        keywords="STIM, SUBMOB, SEINFRA, RMBH, SATU, SINTRAN, transporte metropolitano",
+        keywords="STIM, SUBMOB, SEINFRA, RMBH, SATU, SINTRAM, transporte metropolitano",
     )
     doc._sirmo = ctx
 
